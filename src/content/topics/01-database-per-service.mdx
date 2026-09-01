@@ -1,0 +1,62 @@
+---
+title: "Database per Service"
+category: "data-and-consistency"
+order: 1
+summary: "Each service owns its data privately — the schema stops being a shared contract. The price: no cross-service joins or transactions."
+tags: ["data-ownership", "shared-database", "polyglot-persistence", "api-composition"]
+---
+
+import Callout from "../../components/Callout.astro";
+import FigurePanel from "../../components/FigurePanel.astro";
+import DatabasePerServiceDiagram from "../../components/diagrams/DatabasePerServiceDiagram.tsx";
+
+The rule that makes microservices independent: **a service's database is private**. No other
+service reads or writes its tables — they get that data only through its API or its events.
+
+<FigurePanel number={1} caption="A shared schema nobody owns vs. a private store per service">
+  <DatabasePerServiceDiagram client:visible />
+</FigurePanel>
+
+## Why the shared database is an anti-pattern
+
+A shared schema is a contract that every service depends on and no team owns. Catalog can't drop
+a column without auditing Orders and Customers. A slow query in one service locks tables for all.
+You've taken on distribution's operational cost while keeping a monolith's coupling — the worst
+of both. Private data ownership is what lets a team change its schema, or swap its database
+engine, on its own.
+
+## Polyglot persistence
+
+Once each service owns its store, each can choose the right one: relational for orders and money,
+a document store for a flexible product catalog, a search index for full-text, a graph database
+for recommendations, a cache for sessions. The service's API hides the choice.
+
+## Living without joins and transactions
+
+- **Reads that span services** — *API composition*: query each service and join in memory
+  (simple, but N calls and awkward paging/filtering), or maintain a local **read model** /
+  materialized view kept up to date from the other services' events (fast reads, eventual
+  consistency).
+- **Writes that span services** — no distributed transaction. Use a [saga](../02-the-saga-pattern/):
+  a sequence of local transactions with compensating actions to undo on failure.
+- **Some data is duplicated on purpose** — Orders keeps the customer's name and shipping address
+  *as they were at order time*, both for autonomy and because that's the historically correct value.
+
+<Callout variant="definition" title="Source of truth">
+For every piece of data, exactly one service is authoritative. Everyone else holds a cache or a
+projection and knows it might be slightly stale. When two services both claim to own "the
+customer's address", you have a reconciliation bug waiting to happen.
+</Callout>
+
+<Callout variant="warning" title='"Just one shared table" is how it starts'>
+The shared database rarely arrives by decision — it grows one convenient cross-service `JOIN` at
+a time. Enforce the boundary: separate schemas with separate credentials, ideally separate
+database servers, so a cross-service read is impossible rather than merely discouraged.
+</Callout>
+
+<Callout variant="example" title="Reporting needs its own path">
+Analysts want to join orders, payments, and shipments for a dashboard — exactly the cross-
+service join you just forbade. Don't reach into the service databases. Stream each service's
+events into a data warehouse / lake and let reporting query *that*. Operational stores stay
+private; analytics gets its own denormalized copy.
+</Callout>

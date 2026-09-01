@@ -1,0 +1,60 @@
+---
+title: "Resilience Patterns"
+category: "resilience-and-operations"
+order: 1
+summary: "Timeouts, bounded retries, circuit breakers, and bulkheads — the standard kit for stopping one slow dependency from cascading into a system-wide outage."
+tags: ["timeout", "retry", "circuit-breaker", "bulkhead", "fallback", "backpressure"]
+---
+
+import Callout from "../../components/Callout.astro";
+import FigurePanel from "../../components/FigurePanel.astro";
+import CircuitBreakerDiagram from "../../components/diagrams/CircuitBreakerDiagram.tsx";
+
+In a monolith, a slow function is a slow function. In a distributed system, a slow *service*
+backs up its callers' threads, which back up *their* callers — until the whole system is
+exhausted waiting on one sick dependency. Resilience patterns convert slow, spreading failure
+into fast, contained failure.
+
+## Timeouts
+
+Every remote call gets one. No timeout means a hung dependency ties up a caller thread
+indefinitely; enough of those and the caller stops serving anyone. Set it from the dependency's
+p99, not a round guess.
+
+## Retries — bounded, backed off, jittered
+
+Retry only **idempotent** operations, only on transient errors (timeout, 503), a **small** number
+of times, with **exponential backoff and jitter**. Synchronized retries without jitter create a
+thundering herd that re-downs a service the instant it recovers. Add a retry **budget** so
+retries can't exceed e.g. 10% of traffic.
+
+## Circuit breaker
+
+Wraps calls to one dependency. **Closed**: calls pass, failures are counted. Trips to **open**
+when the failure rate crosses a threshold — now calls fail instantly (or return a fallback)
+without touching the dependency, giving it room to recover. After a cool-down it goes
+**half-open**, lets a few probes through, and either closes (recovered) or re-opens.
+
+<FigurePanel number={1} caption="Circuit breaker state machine — click each state">
+  <CircuitBreakerDiagram client:visible />
+</FigurePanel>
+
+<Callout variant="definition" title="Bulkhead">
+Isolate resources per dependency so one can't consume them all — named after a ship's watertight
+compartments. Give calls to Payment their own connection pool / thread pool, separate from calls
+to Recommendations. When Recommendations hangs, it drains only its own pool; Payment traffic is
+unaffected.
+</Callout>
+
+<Callout variant="warning" title="Retries amplify an overload">
+A service is struggling because it's overloaded; its callers time out and retry; the retries add
+load; it gets worse. Retrying into a saturated dependency is pouring fuel on the fire — this is
+exactly the case the circuit breaker exists to stop. Load-shed and fail fast instead.
+</Callout>
+
+<Callout variant="example" title="Graceful degradation with fallbacks">
+When the recommendations service is down, the product page shows a generic "popular items" list
+instead of an error. When fraud scoring times out, low-value orders pass and high-value ones
+queue for manual review. Decide the degraded behavior for each dependency *before* the incident —
+a fallback is a product decision, not just a `catch` block.
+</Callout>

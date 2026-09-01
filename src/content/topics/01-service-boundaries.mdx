@@ -1,0 +1,62 @@
+---
+title: "Service Boundaries"
+category: "decomposition-and-design"
+order: 1
+summary: "Bounded contexts from Domain-Driven Design: the same word models different things in different parts of the business, and that's where the seams are."
+tags: ["ddd", "bounded-context", "ubiquitous-language", "coupling", "cohesion"]
+---
+
+import Callout from "../../components/Callout.astro";
+import FigurePanel from "../../components/FigurePanel.astro";
+import BoundedContextDiagram from "../../components/diagrams/BoundedContextDiagram.tsx";
+
+The hardest part of microservices is deciding where one service ends and the next begins. Get it
+wrong and you have a distributed monolith — services that can't be changed independently because
+every change ripples across all of them.
+
+The most reliable tool for this is the **bounded context** from Domain-Driven Design: the scope
+within which a single model, and a single vocabulary for it, stays consistent.
+
+<FigurePanel number={1} caption='One business, five contexts — each with its own "Customer"'>
+  <BoundedContextDiagram client:visible />
+</FigurePanel>
+
+## The tell: one word, many meanings
+
+"Customer" in Sales is a prospect with a pipeline stage. In Billing it's an account with a
+payment method and a tax ID. In Fulfilment it's a name and a shipping address. These aren't the
+same object with extra fields — they're different models that happen to share a label. Each lives
+in its own bounded context, and a context boundary is a strong candidate for a **service
+boundary**.
+
+## What makes a boundary good
+
+- **High cohesion** — things that change together live together. A feature request should
+  usually touch one service.
+- **Loose coupling** — services interact through small, stable contracts, not shared tables or
+  chatty call chains.
+- **Owns its data** — the service is the only writer of its data and the source of truth for it.
+- **Aligns with a team** — one team can own it end to end (Conway's Law).
+- **Independent lifecycle** — a real reason it deploys, scales, or fails separately.
+
+<Callout variant="definition" title="Ubiquitous language">
+Within a bounded context, code, database, API, and conversation all use the *same* terms for the
+same concepts. When you find yourself translating ("what Sales calls a lead, we call an account")
+you've found a context boundary — and the translation belongs in an explicit anti-corruption
+layer at the edge of the service, not smeared through its core.
+</Callout>
+
+<Callout variant="warning" title="Don't decompose by technical layer or by entity">
+Splitting into a "database service", an "auth service wrapper", and a "business logic service"
+creates services that must all deploy together for any feature. Splitting one service per
+database table (`OrderService`, `OrderLineService`, `AddressService`) creates chatty,
+anemic services with no autonomy. Decompose by **business capability / subdomain**, not by noun
+or by tier.
+</Callout>
+
+<Callout variant="example" title="Start coarse, split on evidence">
+It's far cheaper to split a service later than to merge two that shouldn't have been separated.
+Begin with a handful of coarse services aligned to obvious subdomains. Let real pain — a module
+that needs its own scaling, a team that keeps blocking on another — tell you where the next seam
+is. Premature decomposition freezes a guess about the domain into your deployment topology.
+</Callout>

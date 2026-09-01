@@ -1,0 +1,55 @@
+---
+title: "API Design & Contracts"
+category: "decomposition-and-design"
+order: 3
+summary: "A service's API is a public contract with independent release cycles — design it for backward compatibility and verify it with consumer-driven contract tests."
+tags: ["rest", "grpc", "versioning", "backward-compatibility", "contract-testing"]
+---
+
+import Callout from "../../components/Callout.astro";
+
+Inside a monolith, a method signature is private — you change it and its callers in one commit.
+A service's API is **published**: its consumers deploy on their own schedule, and some of them
+you don't control. The contract is now the unit of coupling, and compatibility is a design
+constraint, not an afterthought.
+
+## Synchronous style: REST vs gRPC
+
+| | REST / JSON over HTTP | gRPC / Protobuf |
+|---|---|---|
+| Best for | public APIs, browser clients, broad interop | internal service-to-service, high throughput |
+| Schema | OpenAPI (often bolted on) | `.proto` is mandatory and generates clients |
+| Payload | text, larger, human-readable | binary, compact, fast |
+| Streaming | awkward (SSE / long-poll) | first-class bidirectional streams |
+
+A common split: gRPC between internal services, REST at the edge for outside consumers.
+
+## Design for backward compatibility
+
+Additive changes are safe; removals and renames are breaking.
+
+- **Safe:** add an optional field, add a new endpoint, add a new enum value consumers can ignore.
+- **Breaking:** remove/rename a field, tighten validation, change a type, make an optional field required.
+- **Tolerant reader** — consumers should ignore unknown fields and not choke on new ones.
+- **Version only when you must** — a new major (`/v2`, or a new proto package) is expensive: you
+  run both until every consumer migrates. Prefer evolving `/v1` additively.
+
+<Callout variant="definition" title="Consumer-driven contract testing">
+Each consumer writes a contract describing exactly the requests it makes and the response shape
+it depends on (e.g. with Pact). The provider runs every consumer's contract in its own CI. The
+provider learns *before merging* that a change breaks consumer X — without a full integration
+environment and without testing fields nobody uses.
+</Callout>
+
+<Callout variant="warning" title="Don't leak your database schema through the API">
+If your API response is a 1:1 dump of a table row, every schema change is an API change and every
+consumer is coupled to your storage. Map to an explicit API model (DTO) at the boundary. The
+extra mapping layer is what buys you the freedom to refactor storage.
+</Callout>
+
+<Callout variant="example" title="Errors are part of the contract too">
+Consumers write retry logic, circuit breakers, and fallbacks against your error responses.
+Define a stable error shape — a machine-readable `code`, a human `message`, a `retryable` flag —
+and treat changing an error code, or newly returning 500 where you used to return 400, as a
+breaking change.
+</Callout>

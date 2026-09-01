@@ -1,0 +1,56 @@
+---
+title: "The Saga Pattern"
+category: "data-and-consistency"
+order: 2
+summary: "A business transaction spanning services, done as a chain of local transactions with compensating actions to roll back on failure — choreographed by events or run by an orchestrator."
+tags: ["saga", "choreography", "orchestration", "compensating-transaction", "eventual-consistency"]
+---
+
+import Callout from "../../components/Callout.astro";
+import FigurePanel from "../../components/FigurePanel.astro";
+import SagaDiagram from "../../components/diagrams/SagaDiagram.tsx";
+
+"Place an order" touches Order, Payment, Inventory, and Shipping — four services, four databases,
+no `COMMIT` that spans them. A **saga** replaces the missing distributed transaction with a
+sequence of **local** transactions, one per service. If a step fails, the saga runs
+**compensating transactions** to semantically undo the steps that already succeeded.
+
+<FigurePanel number={1} caption="The same order saga, choreographed vs. orchestrated — step through the failure">
+  <SagaDiagram client:visible />
+</FigurePanel>
+
+## Choreography — services react to events
+
+Each service listens for the previous one's event and publishes its own. No coordinator. On
+failure a service emits a failure event and the others compensate in response. Simple for short
+flows and keeps services decoupled — but with more than a few steps, the end-to-end flow exists
+nowhere explicit; you reconstruct it by grepping for event handlers, and cyclic dependencies
+creep in.
+
+## Orchestration — a coordinator issues commands
+
+A saga orchestrator sends explicit commands (`chargePayment`, then `reserveStock`), waits for
+replies, and decides what's next — including walking its list of completed steps backward to
+compensate. The workflow is readable in one place and easy to monitor. The cost: another service
+to run, and the orchestrator can accrete business logic and become a coupling hotspot if you let
+it.
+
+<Callout variant="definition" title="Compensating transaction">
+An action that semantically undoes a committed step — you can't `ROLLBACK`, so you do the
+opposite: refund the charge, release the stock reservation, cancel the shipment. Compensations
+must be idempotent (they may be retried) and must handle "the thing I'm undoing already
+progressed" (the order shipped before the cancel arrived).
+</Callout>
+
+<Callout variant="warning" title="No isolation: other transactions see intermediate state">
+Mid-saga, the order exists but isn't paid. Another process can read that partial state. Counter
+it with **semantic locks** (a `PENDING` status that other operations refuse to act on),
+re-reading values before compensating, and designing compensations to be safe even if the
+"forward" work advanced further than expected.
+</Callout>
+
+<Callout variant="example" title="Rule of thumb">
+Choreography for sagas of 2–4 steps with no central owner. Orchestration once there are several
+steps, branching logic, or a need to see and operate the workflow. Many teams start
+choreographed and extract an orchestrator when the event web gets hard to follow.
+</Callout>

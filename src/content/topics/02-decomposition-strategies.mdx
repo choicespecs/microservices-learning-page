@@ -1,0 +1,63 @@
+---
+title: "Decomposition Strategies"
+category: "decomposition-and-design"
+order: 2
+summary: "Decompose by business capability or by subdomain — and use the Strangler Fig to get there from a monolith without a rewrite."
+tags: ["business-capability", "subdomain", "strangler-fig", "seams"]
+---
+
+import Callout from "../../components/Callout.astro";
+
+Once you accept that services map to bounded contexts, you still need a repeatable way to find
+them. Two complementary lenses, plus a migration pattern.
+
+## By business capability
+
+A business capability is something the business *does*, independent of how: "manage inventory",
+"process payments", "fulfil orders", "manage the product catalog". List them from the
+organization's structure and value chain. Each stable capability is a candidate service. This
+view is stable because the business changes its *how* far more often than its *what*.
+
+## By subdomain (DDD)
+
+Break the domain into subdomains and classify each:
+
+- **Core** — your competitive advantage. Invest here; own it; give it your best people.
+- **Supporting** — necessary, specific to you, but not a differentiator. Build simply.
+- **Generic** — everyone needs it (auth, notifications, billing). Buy or use off-the-shelf.
+
+The classification tells you where custom services are worth the cost and where a SaaS or a
+library is the right call.
+
+## Getting there: the Strangler Fig
+
+You rarely design microservices on a blank page — you extract them from a monolith.
+
+```text
+1. Put a facade (router / proxy) in front of the monolith.
+2. Pick one capability with a clean seam and few dependencies.
+3. Build it as a new service; route just those calls to it.
+4. Migrate its data; delete the old code path.
+5. Repeat. The monolith shrinks; nothing is ever rewritten big-bang.
+```
+
+<Callout variant="definition" title="Seam">
+A place in the codebase where you can alter behavior without editing in many places — a module
+boundary, an interface, a well-defined API. Good extraction candidates sit behind a seam
+already. If pulling a capability out means touching 40 files across the monolith, it isn't ready;
+refactor it into a module first, *then* extract.
+</Callout>
+
+<Callout variant="warning" title="Data is the hard part, not code">
+Moving the code for "shipping" to a new service is an afternoon. Untangling the `shipments` rows
+from the 12 foreign keys that point at them from `orders`, `invoices`, and `returns` is the
+project. Extract the capability whose data is least entangled first, and expect data migration to
+dominate the timeline.
+</Callout>
+
+<Callout variant="example" title="Nouns for entities, verbs for capabilities">
+A quick sanity check: "Order **Management**", "Payment **Processing**", "Inventory **Control**" —
+capability names have a verb. If your service list is just bare entity names (`Order`, `Payment`,
+`Inventory`), you've probably sliced by data model, and the services will need each other for
+every operation.
+</Callout>

@@ -1,0 +1,53 @@
+---
+title: "Messaging Patterns"
+category: "communication"
+order: 2
+summary: "Publish/subscribe broadcasts a fact to every subscriber; competing consumers share work across a pool. Plus delivery guarantees and dead-letter queues."
+tags: ["pub-sub", "competing-consumers", "message-broker", "dlq", "delivery-semantics"]
+---
+
+import Callout from "../../components/Callout.astro";
+import FigurePanel from "../../components/FigurePanel.astro";
+import MessagingDiagram from "../../components/diagrams/MessagingDiagram.tsx";
+
+Asynchronous communication runs through a **message broker** (RabbitMQ, Kafka, SQS/SNS,
+NATS). Two arrangements cover most needs, and they answer different questions.
+
+<FigurePanel number={1} caption="One message to every subscriber vs. one message to one worker">
+  <MessagingDiagram client:visible />
+</FigurePanel>
+
+## Publish / subscribe — broadcast a fact
+
+The producer publishes to a topic; **every** subscriber gets its own copy. Subscribers are
+independent — each tracks its own position, and a slow one doesn't hold up the others. Use it for
+**events**: "an order was placed" fans out to Payment, Shipping, Analytics, and next quarter's
+new consumer that nobody has written yet — with no change to the producer.
+
+## Competing consumers — share the work
+
+One logical queue, a pool of identical workers, each message delivered to **exactly one** worker.
+Use it for **tasks**: "resize this image", "send this email". Throughput scales with worker
+count; a crashed worker's in-flight message is redelivered. The cost: with multiple workers,
+strict ordering is lost unless you partition by key so related messages land on the same worker.
+
+<Callout variant="definition" title="Delivery semantics">
+<strong>At-most-once</strong>: fire and forget; messages can be lost.
+<strong>At-least-once</strong>: retried until acknowledged; duplicates happen — the common
+default. <strong>Exactly-once</strong>: no loss, no duplicates — expensive, narrowly scoped, and
+usually approximated by <em>at-least-once delivery + idempotent processing</em>. Design consumers
+to dedupe on a message ID and you can treat at-least-once as if it were exactly-once.
+</Callout>
+
+<Callout variant="warning" title="Always configure a dead-letter queue">
+A message that fails processing repeatedly (a poison message — malformed, or referencing data
+that no longer exists) will otherwise retry forever, blocking the queue behind it. Route it to a
+**dead-letter queue** after N attempts and alert on DLQ depth. An unmonitored DLQ is where data
+loss hides.
+</Callout>
+
+<Callout variant="example" title="Don't put commands on a broadcast topic">
+If three services all subscribe to a `SendEmail` topic, the email gets sent three times. Broadcast
+topics are for events ("this happened"), where every consumer *should* react. Commands ("do this")
+belong on a queue with a single logical consumer. Mixing them up causes duplicate side effects.
+</Callout>

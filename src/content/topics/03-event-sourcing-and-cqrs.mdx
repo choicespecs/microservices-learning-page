@@ -1,0 +1,58 @@
+---
+title: "Event Sourcing & CQRS"
+category: "data-and-consistency"
+order: 3
+summary: "Store the sequence of changes, not just the current state — and read through separate projections built from that event stream."
+tags: ["event-sourcing", "cqrs", "projection", "event-store", "audit-log"]
+---
+
+import Callout from "../../components/Callout.astro";
+import FigurePanel from "../../components/FigurePanel.astro";
+import EventSourcingDiagram from "../../components/diagrams/EventSourcingDiagram.tsx";
+
+**Event sourcing** persists every change to an entity as an immutable event in an append-only
+log. The current state isn't stored — it's *derived* by replaying the events. `ItemAdded`,
+`ItemAdded`, `ItemRemoved`, `CheckedOut` — fold those and you have the cart.
+
+<FigurePanel number={1} caption="An append-only event log with a read model folded from it">
+  <EventSourcingDiagram client:visible />
+</FigurePanel>
+
+## Why it fits microservices
+
+- **The event stream is the integration point** — other services subscribe to the same events
+  the entity is built from. Persisting state and publishing a change become one act, which
+  sidesteps the [dual-write problem](../04-the-transactional-outbox/).
+- **Perfect audit log** — you have every change, in order, with its cause. "How did this order
+  reach this state?" is answerable exactly.
+- **Temporal queries** — reconstruct the entity as it was at any past moment by replaying up to
+  that point.
+
+## CQRS
+
+**Command Query Responsibility Segregation**: use different models for writing and reading.
+Commands append events to the write model; queries hit read-optimized **projections** built by
+consuming the event stream — often in a different store (a denormalized table, a search index)
+shaped for specific screens. You can add a new projection later by replaying history.
+
+CQRS doesn't require event sourcing, but they pair naturally: the events are the obvious thing to
+project from.
+
+<Callout variant="definition" title="Projection (read model)">
+A consumer that folds the event stream into a queryable shape. Because it's derived, it's
+disposable: change the shape, delete it, replay the events, and rebuild. The write side never
+changes to serve a new read pattern.
+</Callout>
+
+<Callout variant="warning" title="This is a heavyweight pattern — scope it tightly">
+Event schema versioning (events are immutable and live forever), snapshotting so replay of a
+long-lived entity isn't slow, eventually-consistent reads the UI must handle, and a steeper
+learning curve for the team. Apply it to the one or two aggregates whose history and audit trail
+are genuinely core — not to every service.
+</Callout>
+
+<Callout variant="example" title="Where it earns its keep">
+Accounting ledgers, order lifecycles, shopping carts, anything with regulatory audit needs, and
+domains where "what changed and why" is itself a feature. For simple CRUD — a product catalog, a
+user profile — plain state persistence is the right, boring choice.
+</Callout>

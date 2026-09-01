@@ -1,0 +1,60 @@
+---
+title: "Service Discovery & Load Balancing"
+category: "communication"
+order: 4
+summary: "Instances come and go with every deploy and autoscale event — so callers resolve a logical name to a live address at call time, client-side or server-side."
+tags: ["service-discovery", "service-registry", "load-balancing", "health-checks", "dns"]
+---
+
+import Callout from "../../components/Callout.astro";
+import FigurePanel from "../../components/FigurePanel.astro";
+import ServiceDiscoveryDiagram from "../../components/diagrams/ServiceDiscoveryDiagram.tsx";
+
+You can't hardcode `10.0.3.14:8080` for `order-service`. Instances are created and destroyed on
+every deploy, crash, and autoscale event, and there are several of them. Callers need to turn
+the logical name `order-service` into the address of a **healthy** instance at call time.
+
+<FigurePanel number={1} caption="Client-side vs. server-side discovery">
+  <ServiceDiscoveryDiagram client:visible />
+</FigurePanel>
+
+## The service registry
+
+A database of "what's running where": instances **register** on startup and send **heartbeats**;
+the registry **evicts** instances that stop reporting or fail health checks. Consul, etcd,
+Eureka, or — on Kubernetes — the built-in control plane backing Services and Endpoints.
+
+## Client-side discovery
+
+The caller queries the registry, gets the list of healthy instances, and picks one itself
+(round-robin, least-connections). No extra network hop, and the client can do smart
+load balancing — but every language needs a discovery client, and that logic is duplicated
+across services.
+
+## Server-side discovery
+
+The caller just calls a stable name (`http://order-service`). A load balancer / router resolves
+it and forwards to a healthy instance. One extra hop, but discovery is language-agnostic and
+centrally managed. This is what Kubernetes Services and cloud load balancers give you out of the
+box.
+
+<Callout variant="definition" title="Health checks: liveness vs readiness">
+<strong>Liveness</strong>: "is the process wedged?" — fail it and the orchestrator restarts the
+instance. <strong>Readiness</strong>: "can it serve traffic right now?" — fail it (e.g. while a
+cache warms or a dependency is down) and the instance is pulled from the load-balancer pool
+without being killed. Registries and orchestrators route on readiness.
+</Callout>
+
+<Callout variant="warning" title="Cache the registry, and expect it to be stale">
+Hitting the registry on every call makes it a hot dependency and a single point of failure.
+Clients cache the instance list and refresh periodically — which means the cache briefly points
+at instances that are already gone. Callers still need retries (try the next instance) and
+circuit breakers; discovery reduces staleness, it doesn't eliminate it.
+</Callout>
+
+<Callout variant="example" title="Kubernetes does most of this for you">
+`order-service` as a Service gets a stable ClusterIP and DNS name. kube-proxy / the CNI load-
+balances across ready Pods; readiness probes gate membership; a rolling deploy adds new Pods and
+drains old ones from the pool. You get server-side discovery without running Consul — add a mesh
+only when you need mTLS, traffic shifting, or per-call telemetry.
+</Callout>

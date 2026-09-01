@@ -1,0 +1,69 @@
+---
+title: "The Distributed Systems Tax"
+category: "foundations"
+order: 2
+summary: "The eight fallacies, partial failure, and why every remote call needs a timeout, a retry policy, and an idempotency story."
+tags: ["fallacies", "partial-failure", "idempotency", "cap"]
+---
+
+import Callout from "../../components/Callout.astro";
+
+Splitting a process into services replaces function calls with network calls. A function call
+either returns or throws. A network call has a third outcome: **no answer** — and you can't tell
+whether the work happened.
+
+## The fallacies of distributed computing
+
+Assumptions that are safe in one process and false across a network:
+
+1. The network is reliable.
+2. Latency is zero.
+3. Bandwidth is infinite.
+4. The network is secure.
+5. Topology doesn't change.
+6. There is one administrator.
+7. Transport cost is zero.
+8. The network is homogeneous.
+
+Every one of these, taken for granted, becomes a production incident.
+
+## Partial failure is the core problem
+
+```text
+Order service                 Payment service
+     |   POST /charge  ───────────▶ |
+     |                              |  charge succeeds
+     |   ◀───────  X (timeout)      |  response lost on the way back
+     |                              |
+   Did the customer get charged? Unknown.
+```
+
+The caller must assume the call *might* have succeeded. That forces three habits on **every**
+remote call:
+
+- **Timeouts** — never wait forever. A call with no timeout turns a slow dependency into an
+  outage as threads pile up.
+- **Retries with backoff + jitter** — but only for operations that are safe to repeat.
+- **Idempotency** — the receiver must dedupe. Attach a client-generated key (`Idempotency-Key`)
+  so a retried "create payment" doesn't create two payments.
+
+<Callout variant="definition" title="Idempotency">
+An operation is idempotent if doing it twice has the same effect as doing it once. `PUT /users/42
+{...}` is naturally idempotent; `POST /payments` is not, unless the server records a dedup key and
+returns the original result on a repeat. In a system where retries are mandatory, non-idempotent
+write endpoints are a bug.
+</Callout>
+
+<Callout variant="warning" title="CAP: partition tolerance isn't optional">
+When the network between two services partitions, you choose per operation: refuse to answer
+(consistency) or answer with possibly-stale data (availability). You do not get to "choose CP"
+system-wide — you make that call feature by feature. Most user-facing reads pick availability;
+"take payment" picks consistency.
+</Callout>
+
+<Callout variant="example" title="Latency compounds along the call graph">
+If rendering a page fans out to 5 sequential service calls at 20&nbsp;ms each (p50), the page is
+100&nbsp;ms at p50 — but tail latency is what bites. At p99 = 100&nbsp;ms per call, the page's p99
+is far worse than 500&nbsp;ms because you're exposed to the *worst* of 5 draws on every request.
+Parallelize independent calls, and treat every hop as a latency and failure amplifier.
+</Callout>

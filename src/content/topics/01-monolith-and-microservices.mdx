@@ -1,0 +1,62 @@
+---
+title: "Monolith & Microservices"
+category: "foundations"
+order: 1
+summary: "What actually changes when you split one deployable into many — independent deployability is the point, and the network is the price."
+tags: ["monolith", "modular-monolith", "trade-offs", "conway"]
+---
+
+import Callout from "../../components/Callout.astro";
+import FigurePanel from "../../components/FigurePanel.astro";
+import MonolithVsServicesDiagram from "../../components/diagrams/MonolithVsServicesDiagram.tsx";
+
+A **microservice architecture** structures an application as a set of small, independently
+deployable services, each owning one capability and its own data, communicating over the
+network. The contrast is the **monolith**: one codebase, one build, one process, one database.
+
+The defining property of a microservice is not that it's small — it's that it can be **deployed
+on its own**, without coordinating a release with any other service. Everything else (separate
+databases, separate teams, polyglot stacks) follows from protecting that property.
+
+<FigurePanel number={1} caption="The same five capabilities as one process vs. five services">
+  <MonolithVsServicesDiagram client:visible />
+</FigurePanel>
+
+## What you gain
+
+- **Independent deployability** — ship Payments twice a day without rebuilding Shipping.
+- **Independent scaling** — run 20 copies of the hot service, 2 of the rest.
+- **Fault isolation** — a memory leak in one service doesn't take down the others.
+- **Team autonomy** — a team owns a service end to end and picks its own stack and cadence.
+- **Technology flexibility** — rewrite one service in a new language without a big-bang migration.
+
+## What you pay
+
+- **The network is now in the middle of your app** — calls fail partially, arrive late, or arrive twice.
+- **No global transactions** — consistency across services is eventual and needs sagas.
+- **Operational surface** — dozens of deploy pipelines, dashboards, on-call rotations, service meshes.
+- **Distributed debugging** — one user action spans five logs; you need tracing to follow it.
+- **Data duplication and versioned contracts** between every pair of services that talk.
+
+<Callout variant="definition" title="Conway's Law is a design input, not a footnote">
+"Organizations design systems that mirror their communication structure." Service boundaries and
+team boundaries end up the same shape whether you plan it or not — so draw them together. A
+service owned by two teams, or a team owning half of three services, will fight the architecture
+daily.
+</Callout>
+
+<Callout variant="warning" title="Most systems should start as a modular monolith">
+A well-modularized monolith — clear internal boundaries, no cross-module database reads, modules
+that *could* be extracted — gives you most of the design discipline with none of the network tax.
+Split out a service when you have a concrete reason: it needs to scale differently, deploy on a
+different cadence, or be owned by a different team. "We might need to scale someday" is not that
+reason.
+</Callout>
+
+<Callout variant="example" title="The distributed monolith">
+The worst outcome: services that are separately deployed but not independently deployable —
+every release requires deploying six of them in a specific order, they share a database, and a
+schema change breaks four of them. You've paid the full network tax and kept all the coupling.
+This happens when services are carved along technical layers (a "controller service", a "DAO
+service") instead of business capabilities. See [Service Boundaries](../01-service-boundaries/).
+</Callout>

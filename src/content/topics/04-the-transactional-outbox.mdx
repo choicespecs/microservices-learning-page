@@ -1,0 +1,55 @@
+---
+title: "The Transactional Outbox"
+category: "data-and-consistency"
+order: 4
+summary: "You can't atomically write your database and publish a message to a broker. The outbox makes it one local transaction, with a relay that publishes after."
+tags: ["dual-write", "outbox", "cdc", "at-least-once", "idempotency"]
+---
+
+import Callout from "../../components/Callout.astro";
+import FigurePanel from "../../components/FigurePanel.astro";
+import OutboxDiagram from "../../components/diagrams/OutboxDiagram.tsx";
+
+A service commits an order to its database, then publishes `OrderPlaced` to the broker. These are
+two systems and there is no transaction across them — the **dual-write problem**.
+
+<FigurePanel number={1} caption="The dual-write failure window, and how the outbox closes it">
+  <OutboxDiagram client:visible />
+</FigurePanel>
+
+## The failure window
+
+If the process crashes *between* the DB commit and the publish, the order exists but no event is
+ever sent — downstream services never hear about it. The reverse (event published, transaction
+rolled back) leaves consumers acting on an order that doesn't exist. Wrapping both in
+application code doesn't help; the gap is real.
+
+## The outbox
+
+Write the event as a row in an **`outbox` table in the same database**, inside the **same local
+transaction** as the business change. Now it's atomic — both rows commit or neither does. A
+separate **message relay** then publishes unsent outbox rows to the broker and marks them sent.
+
+The relay reads the outbox one of two ways:
+
+- **Polling** — `SELECT ... WHERE published = false` on an interval. Simple; some DB load and latency.
+- **Change Data Capture (CDC)** — a tool like Debezium tails the database's transaction log and
+  streams new outbox rows out. Lower latency, no polling load, more infrastructure.
+
+<Callout variant="definition" title="At-least-once, so consumers must be idempotent">
+If the relay crashes after publishing but before marking the row sent, it re-publishes on
+restart. Delivery is at-least-once — every consumer must dedupe on the event's unique ID and
+make its handler safe to run twice.
+</Callout>
+
+<Callout variant="warning" title="Ordering and cleanup">
+Publish outbox rows in insertion order (an auto-increment or timestamp column) so consumers see
+changes in the order they happened. And prune or archive published rows — an unbounded outbox
+table quietly becomes your largest table.
+</Callout>
+
+<Callout variant="example" title="The inbox, on the receiving side">
+The mirror-image pattern: a consumer records each processed message's ID in an `inbox` table in
+the same transaction as its side effects. Before processing, it checks the inbox — already there
+means this is a duplicate, skip it. Outbox for reliable send, inbox for exactly-once effect.
+</Callout>

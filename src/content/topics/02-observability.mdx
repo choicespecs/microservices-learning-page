@@ -1,0 +1,68 @@
+---
+title: "Observability"
+category: "resilience-and-operations"
+order: 2
+summary: "One user action now spans many services and logs. Correlation IDs, structured logs, RED/USE metrics, and distributed tracing are how you debug it."
+tags: ["tracing", "correlation-id", "structured-logging", "metrics", "red-method", "opentelemetry"]
+---
+
+import Callout from "../../components/Callout.astro";
+import FigurePanel from "../../components/FigurePanel.astro";
+import TracingDiagram from "../../components/diagrams/TracingDiagram.tsx";
+
+Debugging a monolith: one stack trace. Debugging microservices: a single "checkout is slow"
+report whose evidence is scattered across five services' logs, on different hosts, interleaved
+with thousands of other requests. Observability is the tooling that makes that request
+followable again. Three pillars: **logs**, **metrics**, **traces**.
+
+<FigurePanel number={1} caption="One checkout request as a distributed trace — click a span">
+  <TracingDiagram client:visible />
+</FigurePanel>
+
+## Correlation IDs
+
+At the edge, generate a unique ID per incoming request. Propagate it through every downstream
+call (HTTP header, message header) and include it in every log line. Now `grep <id>` across
+aggregated logs reconstructs the whole request. This is the cheapest, highest-value step — do it
+first.
+
+## Structured logs
+
+Log JSON, not prose: `{ "level": "error", "trace_id": "...", "service": "payments", "order_id":
+"...", "msg": "psp timeout" }`. Aggregate centrally (ELK, Loki, a cloud logging service). Free-
+text logs scattered on hosts are unsearchable at scale.
+
+## Metrics — RED and USE
+
+- **RED** (per service/endpoint): **R**ate, **E**rrors, **D**uration. What your users feel.
+- **USE** (per resource): **U**tilization, **S**aturation, **E**rrors. Why the service is
+  struggling.
+- Alert on **symptoms** users notice (error rate, p99 latency, SLO burn), not on every CPU spike.
+
+## Distributed tracing
+
+One **trace** = one request end to end; each hop is a **span** with a start, duration, parent,
+and tags. The trace ID rides in headers between services (W3C `traceparent`); each service
+reports its spans to a collector, which assembles the waterfall. A trace turns "checkout is slow"
+into "`payments.charge` is 130 ms of the 240 ms, and it's all the external PSP call".
+
+<Callout variant="definition" title="OpenTelemetry">
+The vendor-neutral standard for generating and exporting traces, metrics, and logs. Instrument
+with the OTel SDK (much of it automatic for common frameworks), export to any backend (Jaeger,
+Tempo, Honeycomb, Datadog). It decouples instrumentation from your choice of observability
+vendor.
+</Callout>
+
+<Callout variant="warning" title="Sample traces, keep all the errors">
+Tracing every request at full volume is expensive to store and process. Head-based sampling keeps
+a small percentage; tail-based sampling waits for the trace to finish and keeps the interesting
+ones — anything with an error or high latency — while dropping the boring successes. Never
+sample away errors.
+</Callout>
+
+<Callout variant="example" title="The three pillars, together">
+An SLO-burn **alert** fires. The dashboard **metrics** show p99 spiking on `checkout` and errors
+on `payments`. You pull a slow **trace** and see the time is in the PSP call. You open the
+**logs** for that `trace_id` on `payments` and read `psp timeout after 3s`. Each pillar narrows
+the search for the next.
+</Callout>

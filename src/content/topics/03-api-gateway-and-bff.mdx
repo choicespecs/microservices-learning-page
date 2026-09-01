@@ -1,0 +1,56 @@
+---
+title: "API Gateway & BFF"
+category: "communication"
+order: 3
+summary: "A single entry point for external clients — it handles auth, rate limiting, routing, and response aggregation so services don't each reinvent them."
+tags: ["api-gateway", "bff", "edge", "cross-cutting-concerns", "aggregation"]
+---
+
+import Callout from "../../components/Callout.astro";
+import FigurePanel from "../../components/FigurePanel.astro";
+import ApiGatewayDiagram from "../../components/diagrams/ApiGatewayDiagram.tsx";
+
+If external clients call services directly, every client re-implements authentication, retries,
+and TLS; the client is coupled to how you've decomposed the system; and a mobile screen makes
+four round-trips to render. An **API gateway** is a single server that sits at the edge and
+fronts the services.
+
+<FigurePanel number={1} caption="Clients calling services directly vs. through a gateway">
+  <ApiGatewayDiagram client:visible />
+</FigurePanel>
+
+## What belongs in the gateway
+
+- **Authentication** — validate the token / API key once, pass a trusted identity inward.
+- **Rate limiting & quotas** — protect the whole system from a noisy client.
+- **Routing** — map public paths to internal services; services can move or split behind it.
+- **TLS termination**, request/response logging, response caching.
+- **Protocol translation** — REST outside, gRPC inside.
+- **Light aggregation** — fan one client request out to a few services and compose the reply.
+
+## Backend for Frontend (BFF)
+
+One gateway per client type: a `web-bff`, a `mobile-bff`, a `partner-bff`. Each tailors payload
+shape, aggregation, and chattiness to that client — the mobile BFF returns a lean, pre-composed
+screen model; the web BFF returns richer data. Teams own their BFF, so changing the mobile
+response doesn't risk the web client.
+
+<Callout variant="definition" title="Gateway vs. service mesh">
+A gateway handles <em>north–south</em> traffic — outside clients coming in. A <strong>service
+mesh</strong> (sidecar proxies like Envoy) handles <em>east–west</em> traffic — service-to-service
+calls inside the perimeter — doing mTLS, retries, load balancing, and telemetry transparently.
+They're complementary, not alternatives.
+</Callout>
+
+<Callout variant="warning" title="Keep it thin">
+The gateway is a single point of failure and a shared deploy bottleneck. The moment domain logic
+("apply the loyalty discount if...") leaks into it, every team queues behind the gateway team to
+ship. Restrict it to routing and cross-cutting concerns; business rules stay in the services.
+</Callout>
+
+<Callout variant="example" title="One trip instead of four">
+A mobile home screen needs profile, recent orders, recommendations, and unread notifications.
+Direct: four HTTPS calls from a phone on a flaky network. Through a BFF: the app makes one call;
+the BFF fans out to four services in parallel on the fast internal network and returns a single
+composed payload.
+</Callout>

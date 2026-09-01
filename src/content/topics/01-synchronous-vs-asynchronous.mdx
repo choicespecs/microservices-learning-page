@@ -1,0 +1,62 @@
+---
+title: "Synchronous vs Asynchronous"
+category: "communication"
+order: 1
+summary: "Request/response couples services in time — all must be up at once. Events trade an immediate answer for temporal decoupling and independent failure."
+tags: ["request-response", "event-driven", "temporal-coupling", "eventual-consistency"]
+---
+
+import Callout from "../../components/Callout.astro";
+import FigurePanel from "../../components/FigurePanel.astro";
+import SyncAsyncDiagram from "../../components/diagrams/SyncAsyncDiagram.tsx";
+
+Two services can interact in two fundamentally different ways, and the choice shapes how the
+whole system fails.
+
+- **Synchronous request/response** — the caller sends a request and blocks until it gets a
+  reply. REST, gRPC unary. Simple to reason about; the answer is immediate.
+- **Asynchronous messaging** — the caller emits a message and moves on. A broker holds it; the
+  consumer processes it later. Pub/sub, queues, event streams.
+
+<FigurePanel number={1} caption="A blocking call chain vs. an event other services react to">
+  <SyncAsyncDiagram client:visible />
+</FigurePanel>
+
+## Temporal coupling
+
+In a synchronous chain `Order → Payment → Fraud`, all three must be healthy at the same instant
+for the request to succeed, and total latency is the sum of the hops. Availability *multiplies*
+down the call graph: three services at 99.9% in series give the caller ~99.7%.
+
+With events, `Order` writes its own data and publishes `OrderPlaced`. If `Fraud` is down, its
+messages wait in the broker and are processed on recovery. `Order` was never blocked and doesn't
+even know `Fraud` exists.
+
+<Callout variant="definition" title="Commands vs events">
+A **command** is a request for a specific service to do a specific thing (`ChargePayment`) — it
+has one intended handler and expects a result. An **event** is a statement that something
+happened (`PaymentCharged`) — the emitter doesn't know or care who consumes it. Events give you
+the loosest coupling: adding a consumer requires no change to the producer.
+</Callout>
+
+## What async costs you
+
+- **No immediate answer** — the caller gets "accepted", not "done". The UI must handle pending state.
+- **Eventual consistency** — for a while, different services disagree. The product and the users must tolerate that window.
+- **Idempotent consumers** — brokers deliver at-least-once; the same message can arrive twice.
+- **Harder debugging** — no stack trace across the gap; you need correlation IDs and tracing.
+- **Failure is invisible** — a failed sync call throws; a message that dead-letters just... doesn't happen. You need alerting on the DLQ.
+
+<Callout variant="warning" title="Don't fake async with a synchronous chain">
+`A` calls `B` calls `C` calls `D`, all blocking, is a distributed monolith with extra latency.
+If the steps don't need to happen before you answer the user, publish an event and let them
+happen after. Reserve synchronous calls for reads you need *now* and writes you must confirm
+*now*.
+</Callout>
+
+<Callout variant="example" title="A pragmatic mix">
+Checkout often does both: a synchronous call to `Payment` because the customer must see
+success or failure immediately, then an `OrderPaid` event that `Inventory`, `Shipping`,
+`Email`, and `Analytics` consume asynchronously. Synchronous where the user is waiting on the
+answer; asynchronous for everything that can happen just after.
+</Callout>
